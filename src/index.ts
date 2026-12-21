@@ -9,6 +9,7 @@ import { registerTools } from "./tools.ts";
 import { serveApi, serveStatic } from "./web.ts";
 import type { WebApi } from "./web.ts";
 import { Sessions } from "./sessions.ts";
+import { Ratings } from "./ratings.ts";
 
 const env = process.env;
 
@@ -20,7 +21,7 @@ const client = new VegaClient({
 });
 
 function newServer(): McpServer {
-  const server = new McpServer({ name: "library-helper", version: "0.3.0" });
+  const server = new McpServer({ name: "library-helper", version: "0.4.0" });
   registerTools(server, client);
   return server;
 }
@@ -38,6 +39,7 @@ async function serveHttp(): Promise<void> {
   const web: WebApi = {
     anonymous: new VegaClient({ noCredentialsMessage: "Sign in with your library card to see your account." }),
     sessions: new Sessions((cardNumber, pin) => new VegaClient({ cardNumber, pin })),
+    ratings: new Ratings({ hardcoverToken: env.HARDCOVER_TOKEN || undefined }),
   };
 
   const http = createServer(async (req, res) => {

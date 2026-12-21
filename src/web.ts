@@ -11,6 +11,8 @@ import { fetchBranchHours, libraryToday } from "./hours.ts";
 import { BRANCHES, HOURS_URL, PICKUP_LOCATIONS } from "./lambton.ts";
 import { maskCard, sessionCookie, sessionId, TooManyAttempts } from "./sessions.ts";
 import type { Sessions } from "./sessions.ts";
+import { isIsbn } from "./ratings.ts";
+import type { Ratings } from "./ratings.ts";
 
 export type LibraryClient = Pick<
   VegaClient,
@@ -77,7 +79,7 @@ function idList(body: unknown, key: string): string[] {
 
 // Routes an /api request. Returns the JSON body to send; throws HttpError or VegaError.
 // `card` is the signed-in card number, if any.
-export async function handleApi(client: LibraryClient, method: string, url: URL, body: unknown, card?: string): Promise<unknown> {
+export async function handleApi(client: LibraryClient, method: string, url: URL, body: unknown, card?: string, ratings?: Ratings): Promise<unknown> {
   const path = url.pathname.replace(/^\/api/, "").replace(/\/$/, "") || "/";
   const q = url.searchParams;
   const route = `${method} ${path}`;
@@ -104,6 +106,12 @@ export async function handleApi(client: LibraryClient, method: string, url: URL,
   }
   if (method === "GET" && (m = path.match(/^\/records\/([^/]+)$/))) return client.getRecord(recordIdOf(m[1]));
   if (method === "GET" && (m = path.match(/^\/records\/([^/]+)\/availability$/))) return client.getAvailability(recordIdOf(m[1]));
+  if (route === "GET /ratings") {
+    // ?isbn=9780593135204,0593135202: every ISBN of one edition.
+    const isbns = (q.get("isbn") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (!isbns.length || isbns.length > 10 || !isbns.every(isIsbn)) throw new HttpError(400, "isbn must be 1 to 10 comma-separated ISBNs");
+    return { ratings: ratings ? await ratings.lookup(isbns) : [] };
+  }
   if (route === "GET /hours") return { today: libraryToday(), source: HOURS_URL, branches: await fetchBranchHours() };
 
   // Account
@@ -189,6 +197,7 @@ export interface WebApi {
   // For catalogue calls and anyone not signed in. Has no card.
   anonymous: LibraryClient;
   sessions: Sessions;
+  ratings?: Ratings;
 }
 
 function credentials(body: unknown): { cardNumber: string; pin: string } {
@@ -226,7 +235,7 @@ export async function serveApi(web: WebApi, req: IncomingMessage, res: ServerRes
     const session = web.sessions.get(sid);
     // A stale cookie (expired, or from before a restart) is cleared so the page asks again.
     if (sid && !session) res.setHeader("Set-Cookie", sessionCookie(req, "", 0));
-    sendJson(res, 200, await handleApi(session?.client ?? web.anonymous, method, url, body, session?.card));
+    sendJson(res, 200, await handleApi(session?.client ?? web.anonymous, method, url, body, session?.card, web.ratings));
   } catch (e) {
     if (e instanceof HttpError) return sendJson(res, e.status, { error: e.message });
     if (e instanceof TooManyAttempts) return sendJson(res, 429, { error: e.message });
