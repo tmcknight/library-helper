@@ -107,6 +107,7 @@ MCP_TRANSPORT=http AUTH_MODE=none node src/index.ts
 - The page itself holds no data and is served to anyone; everything it shows comes from `/api/*`, which passes the same `AUTH_MODE` check as `/mcp`. Behind Cloudflare Access or another login proxy, protect the whole hostname and the browser's session covers both. With `bearer`, the page asks for the token once and keeps it in that browser's local storage.
 - `/api` only accepts JSON `POST`s, so another site can't submit a form that renews or cancels on your card through your login cookie.
 - Covers come from the library's own cover service (Syndetics: Vega sends a link with every title, loan and hold), then Open Library by ISBN; otherwise the page draws a plain title card. The page's Content-Security-Policy allows images from `secure.syndetics.com`, `covers.openlibrary.org`, and `archive.org` / `*.us.archive.org` (where Open Library redirects), and nothing else off-site. MCP tool output leaves cover links out.
+- Record pages link out to Hardcover, Goodreads, The StoryGraph and Open Library, and show reader ratings by ISBN from Open Library and, if `HARDCOVER_TOKEN` is set (a personal token from [hardcover.app/account/api](https://hardcover.app/account/api)), Hardcover. The server fetches ratings (`GET /api/ratings?isbn=…`) and caches them for a day, so the browser never calls those sites; a source that fails is left out.
 - Set `WEB_UI=0` to turn it off and serve only `/mcp`.
 
 The UI is plain HTML, CSS and JavaScript in `web/`, with no build step. `src/web.ts` holds its JSON API.

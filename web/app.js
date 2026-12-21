@@ -500,6 +500,44 @@ function hitCard(hit, opts = {}) {
 
 // ---- Record -----------------------------------------------------------------------
 
+// Where else to find the book: reader sites, searched by ISBN where the site resolves one
+// straight to the book, otherwise by title and author. Ratings come from /api/ratings (the
+// server looks them up and caches them) and fill in each site's chip when they arrive.
+const countFmt = new Intl.NumberFormat(undefined, { notation: "compact" });
+function elsewhereLinks(rec, author) {
+  const isbn = rec.isbn?.[0];
+  const words = [cleanTitle(rec.title).replace(/\s*[:;].*$/, ""), prettyName(author)].filter(Boolean).join(" ");
+  const q = encodeURIComponent(words);
+  const by = isbn ? encodeURIComponent(isbn) : q;
+  return [
+    { source: "hardcover", name: "Hardcover", href: `https://hardcover.app/search?q=${q}` },
+    { source: "goodreads", name: "Goodreads", href: `https://www.goodreads.com/search?q=${by}` },
+    { source: "storygraph", name: "StoryGraph", href: `https://app.thestorygraph.com/browse?search_term=${by}` },
+    { source: "openlibrary", name: "Open Library", href: isbn ? `https://openlibrary.org/isbn/${by}` : `https://openlibrary.org/search?q=${q}` },
+  ];
+}
+const isBookish = (rec) => rec.isbn?.length || /book/i.test(rec.format ?? "");
+
+async function loadRatings(rec, root) {
+  const isbns = (rec.isbn ?? []).map((i) => i.replace(/[\s-]/g, "")).filter((i) => /^(\d{9}[\dXx]|\d{13})$/.test(i)).slice(0, 10);
+  if (!isbns.length || !root) return;
+  let ratings;
+  try {
+    ({ ratings } = await api(`/ratings?isbn=${encodeURIComponent(isbns.join(","))}`));
+  } catch {
+    return; // ratings are a nicety; the links still work
+  }
+  for (const r of ratings) {
+    const a = $(`a[data-source="${r.source}"]`, root);
+    if (!a) continue;
+    a.href = r.url; // the book's own page beats a search
+    const avg = r.average.toFixed(1);
+    a.title = `${avg} out of 5 from ${r.count.toLocaleString()} ${r.count === 1 ? "rating" : "ratings"}`;
+    a.setAttribute("aria-label", `${a.dataset.name}: ${a.title}`);
+    fill($(".rating", a), html`<span class="star" aria-hidden="true">★</span>${avg}<span class="count">${countFmt.format(r.count)}</span>`);
+  }
+}
+
 async function recordPage(id) {
   const back = html`<a class="back" href="#/search" data-back>${raw(icon.back)} Back</a>`;
   render(html`${back}<div class="record"><div class="skeleton record-cover" style="aspect-ratio:2/3"></div>${skeleton(3, 60)}</div>`);
@@ -539,11 +577,13 @@ async function recordPage(id) {
         ${rec.summary ? html`<div><p class="summary${long ? " clamp" : ""}" id="summary">${rec.summary}</p>${long ? html`<button class="read-more" id="more" aria-expanded="false">Read more</button>` : ""}</div>` : ""}
         ${meta.length ? html`<dl class="meta">${meta.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>` : ""}
         <div id="copies"></div>
+        ${isBookish(rec) ? html`<div id="elsewhere"><p class="label">Elsewhere</p><div class="tags elsewhere">${elsewhereLinks(rec, authors[0]?.name).map((l) => html`<a href="${l.href}" data-source="${l.source}" data-name="${l.name}" target="_blank" rel="noopener noreferrer">${l.name}<span class="rating"></span></a>`)}</div></div>` : ""}
         ${rec.otherFormats?.length ? html`<div><p class="label">Other formats &amp; editions</p><div class="editions">${rec.otherFormats.map((f) => html`<a href="#/record/${f.recordId}">${formatName(f.format)}<span>${f.year ?? "Edition"}</span></a>`)}</div></div>` : ""}
         ${rec.subjects?.length ? html`<div><p class="label">Subjects</p><div class="tags">${rec.subjects.map((s) => html`<a href="${searchHref(s.replace(/--/g, " "), "subject")}">${s.replace(/--/g, " › ")}</a>`)}</div></div>` : ""}
       </div>
     </div>`);
   $("#hold-btn")?.addEventListener("click", () => holdDialog(rec));
+  loadRatings(rec, $("#elsewhere"));
   $("#more")?.addEventListener("click", (e) => {
     const clamped = $("#summary").classList.toggle("clamp");
     e.target.textContent = clamped ? "Read more" : "Show less";

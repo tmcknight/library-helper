@@ -7,6 +7,7 @@ import type { LibraryClient } from "../src/web.ts";
 import { VegaError } from "../src/vega.ts";
 import { Sessions } from "../src/sessions.ts";
 import type { SessionClient } from "../src/sessions.ts";
+import type { Ratings } from "../src/ratings.ts";
 
 // Records each call so tests can check what the API passed through.
 function fakeClient(over: Partial<LibraryClient> = {}) {
@@ -63,6 +64,20 @@ test("records: numeric ids only", async () => {
   await handleApi(client, "GET", u("/api/records/57455/availability"), undefined);
   assert.deepEqual(calls, [["getRecord", ["57455"]], ["getAvailability", ["57455"]]]);
   await assert.rejects(handleApi(client, "GET", u("/api/records/abc"), undefined), HttpError);
+});
+
+test("ratings: validates ISBNs and asks the ratings lookup", async () => {
+  const { client } = fakeClient();
+  const asked: string[][] = [];
+  const ratings = { lookup: async (isbns: string[]) => (asked.push(isbns), [{ source: "openlibrary", average: 4, count: 2, url: "u" }]) } as unknown as Ratings;
+  assert.deepEqual(await handleApi(client, "GET", u("/api/ratings?isbn=9780593135204,0593135202"), undefined, undefined, ratings), {
+    ratings: [{ source: "openlibrary", average: 4, count: 2, url: "u" }],
+  });
+  assert.deepEqual(asked, [["9780593135204", "0593135202"]]);
+  assert.deepEqual(await handleApi(client, "GET", u("/api/ratings?isbn=9780593135204"), undefined), { ratings: [] });
+  for (const path of ["/api/ratings", "/api/ratings?isbn=abc", `/api/ratings?isbn=${Array(11).fill("9780593135204").join(",")}`]) {
+    await assert.rejects(handleApi(client, "GET", u(path), undefined, undefined, ratings), (e) => e instanceof HttpError && e.status === 400, path);
+  }
 });
 
 test("account writes validate their bodies", async () => {
